@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NeuroSeg — BraTS2020 Viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@300;400;600;700&family=JetBrains+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --bg:#06090e;
+  --surface:#0c1220;
+  --surface2:#111926;
+  --border:#1a2a3a;
+  --border2:#243545;
+  --accent:#00d4aa;
+  --accent-dim:#007a62;
+  --text:#cce0f0;
+  --text2:#5a7a90;
+  --text3:#3a5060;
+  --ncr:#4169e1;
+  --ed:#f0a500;
+  --et:#dc3545;
+  --font-head:'Oxanium',sans-serif;
+  --font-mono:'JetBrains Mono',monospace;
+}
+
+/* ── Light theme ── */
+:root[data-theme="light"]{
+  --bg:#f0f4f8;
+  --surface:#ffffff;
+  --surface2:#f5f7fa;
+  --border:#dde3ea;
+  --border2:#b8c8d8;
+  --accent:#008a6e;
+  --accent-dim:#d0f0e8;
+  --text:#1a2a3a;
+  --text2:#4a6070;
+  --text3:#8a9aaa;
+}
+:root[data-theme="light"] .canvas-wrap,
+:root[data-theme="light"] .infer-canvas-wrap{background:#111}
+:root[data-theme="light"] select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234a6070' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")}
+
+.theme-toggle{
+  margin-left:auto;background:none;border:1px solid var(--border2);
+  color:var(--text2);font-family:var(--font-mono);font-size:10px;
+  padding:4px 12px;cursor:pointer;letter-spacing:.08em;text-transform:uppercase;
+  display:flex;align-items:center;gap:6px;transition:color .15s,border-color .15s;
+}
+.theme-toggle:hover{color:var(--text);border-color:var(--accent)}
+
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font-mono);font-size:13px;overflow:hidden}
+
+/* ── Layout ── */
+.app{display:grid;grid-template-rows:56px 42px 1fr;height:100vh}
+
+/* ── Header ── */
+header{
+  display:flex;align-items:center;gap:16px;padding:0 24px;
+  border-bottom:1px solid var(--border);background:var(--surface);
+}
+.logo{
+  font-family:var(--font-head);font-size:18px;font-weight:700;letter-spacing:.08em;
+  color:var(--accent);text-transform:uppercase;
+}
+.logo span{color:var(--text2);font-weight:300}
+.badge{
+  background:var(--accent-dim);color:var(--accent);font-size:10px;
+  padding:2px 8px;letter-spacing:.1em;text-transform:uppercase;
+}
+
+/* ── Tab bar ── */
+nav{
+  display:flex;align-items:stretch;
+  border-bottom:1px solid var(--border);background:var(--surface);
+  padding:0 24px;gap:2px;
+}
+.tab{
+  padding:0 18px;font-family:var(--font-mono);font-size:11px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--text2);cursor:pointer;
+  border-bottom:2px solid transparent;transition:color .15s,border-color .15s;
+  background:none;border-top:none;border-left:none;border-right:none;
+  display:flex;align-items:center;gap:8px;
+}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tab-icon{width:14px;height:14px;opacity:.7}
+
+/* ── Panels ── */
+.panels{overflow:hidden}
+.panel{display:none;height:100%;overflow:auto}
+.panel.active{display:flex;flex-direction:column}
+
+/* ── Section labels ── */
+.section-label{
+  font-size:10px;letter-spacing:.15em;text-transform:uppercase;
+  color:var(--text3);padding:0 0 6px;
+}
+
+/* ─────────────────── TAB 1: METRICS ─────────────────── */
+#tab-metrics{padding:24px;gap:20px;overflow-y:auto}
+
+.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;flex:1;min-height:0}
+.chart-card{
+  background:var(--surface);border:1px solid var(--border);
+  padding:20px 20px 12px;display:flex;flex-direction:column;gap:12px;
+}
+.chart-title{
+  font-family:var(--font-head);font-size:13px;font-weight:600;
+  letter-spacing:.06em;color:var(--text);display:flex;align-items:center;gap:10px;
+}
+.chart-wrap{flex:1;position:relative;min-height:220px}
+canvas{position:absolute;inset:0}
+
+.legend-row{display:flex;gap:16px;flex-wrap:wrap;margin-top:4px}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2)}
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+
+.epoch-info{
+  display:flex;gap:12px;flex-wrap:wrap;
+  padding:12px 16px;background:var(--surface);border:1px solid var(--border);
+}
+.epoch-stat{display:flex;flex-direction:column;gap:2px;min-width:80px}
+.epoch-stat .label{font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.1em}
+.epoch-stat .value{font-size:16px;font-weight:600;color:var(--accent);font-family:var(--font-head)}
+
+/* ─────────────────── TAB 2: CASE VIEWER ─────────────────── */
+#tab-viewer{display:none;flex-direction:row;overflow:hidden}
+#tab-viewer.active{display:flex}
+
+.sidebar{
+  width:220px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.sidebar-head{
+  padding:16px;border-bottom:1px solid var(--border);
+  font-family:var(--font-head);font-size:11px;letter-spacing:.12em;
+  color:var(--text2);text-transform:uppercase;
+}
+.sidebar-body{flex:1;overflow-y:auto;padding:8px}
+
+.case-item{
+  padding:8px 10px;cursor:pointer;font-size:11px;color:var(--text2);
+  border:1px solid transparent;display:flex;justify-content:space-between;
+  align-items:center;gap:6px;margin-bottom:2px;
+}
+.case-item:hover{background:var(--surface2);color:var(--text);border-color:var(--border2)}
+.case-item.selected{background:var(--surface2);color:var(--accent);border-color:var(--accent-dim)}
+.case-item .pred-dot{
+  width:6px;height:6px;border-radius:50%;background:var(--text3);flex-shrink:0;
+}
+.case-item.has-pred .pred-dot{background:var(--accent)}
+
+.viewer-main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+
+.viewer-controls{
+  padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface);
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+}
+.ctrl-group{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2)}
+.ctrl-group label{white-space:nowrap;letter-spacing:.06em;text-transform:uppercase;font-size:10px}
+
+input[type=range]{
+  -webkit-appearance:none;appearance:none;height:3px;
+  background:var(--border2);outline:none;cursor:pointer;width:120px;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:12px;height:12px;border-radius:50%;
+  background:var(--accent);cursor:pointer;
+}
+input[type=range]::-moz-range-thumb{
+  width:12px;height:12px;border-radius:50%;
+  background:var(--accent);cursor:pointer;border:none;
+}
+.slice-num{
+  font-family:var(--font-mono);font-size:11px;color:var(--accent);
+  min-width:55px;text-align:right;
+}
+
+.canvases{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);overflow:hidden}
+.canvas-panel{
+  background:var(--bg);display:flex;flex-direction:column;overflow:hidden;
+}
+.canvas-label{
+  padding:8px 12px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--text3);background:var(--surface);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;
+}
+.canvas-label .pill{
+  padding:1px 7px;font-size:9px;border:1px solid;letter-spacing:.08em;
+}
+.pill.gt{color:#4169e1;border-color:#4169e1}
+.pill.pred{color:var(--accent);border-color:var(--accent-dim)}
+.canvas-label .opacity-wrap{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text3)}
+.canvas-label input[type=range]{width:70px}
+
+.canvas-wrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000;position:relative}
+canvas.mri{width:100%;height:100%;object-fit:contain;display:block;image-rendering:pixelated}
+.empty-state{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;color:var(--text3);
+}
+.empty-state svg{opacity:.3}
+.empty-state p{font-size:11px;letter-spacing:.06em}
+
+/* segment legend */
+.seg-legend{
+  padding:8px 12px;background:var(--surface);border-top:1px solid var(--border);
+  display:flex;gap:16px;
+}
+.seg-item{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.08em;color:var(--text2)}
+.seg-swatch{width:10px;height:10px;flex-shrink:0}
+
+/* ─────────────────── TAB 3: INFERENCE ─────────────────── */
+#tab-infer{padding:24px;gap:20px;overflow-y:auto}
+
+.infer-top{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--text3)}
+
+select,.btn{
+  background:var(--surface);border:1px solid var(--border2);color:var(--text);
+  font-family:var(--font-mono);font-size:12px;padding:8px 12px;outline:none;
+  cursor:pointer;appearance:none;
+}
+select{min-width:220px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235a7a90' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
+select:focus{border-color:var(--accent)}
+
+.btn{
+  background:var(--accent-dim);color:var(--accent);border-color:var(--accent-dim);
+  letter-spacing:.1em;text-transform:uppercase;font-size:11px;transition:background .15s;
+  white-space:nowrap;
+}
+.btn:hover{background:#009a78}
+.btn:disabled{opacity:.4;cursor:default}
+
+.status-bar{
+  padding:10px 16px;background:var(--surface);border:1px solid var(--border);
+  display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text2);
+}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--text3);flex-shrink:0}
+.pulse.running{background:var(--ed);animation:pulse 1s infinite}
+.pulse.done{background:var(--accent)}
+.pulse.error{background:var(--et)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+.infer-viewer{flex:1;display:flex;flex-direction:column;gap:12px;min-height:0}
+.infer-canvases{display:grid;grid-template-columns:1fr 1fr;gap:16px;flex:1;min-height:300px}
+.infer-canvas-card{
+  background:var(--surface);border:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.infer-canvas-label{
+  padding:8px 12px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--text3);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;
+}
+.infer-canvas-label .opacity-wrap{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:10px}
+.infer-canvas-label input[type=range]{width:70px}
+
+.infer-canvas-wrap{flex:1;display:flex;align-items:center;justify-content:center;background:#000;position:relative;min-height:200px}
+
+.infer-controls{display:flex;align-items:center;gap:12px;padding:8px 0}
+
+/* ─────────────────── TAB 4: UPLOAD & INFER ─────────────────── */
+#tab-upload{padding:24px;gap:20px;overflow-y:auto;flex-direction:column}
+
+.upload-zone{
+  border:2px dashed var(--border2);padding:48px 24px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;cursor:pointer;transition:border-color .2s,background .2s;text-align:center;
+}
+.upload-zone:hover,.upload-zone.drag-over{border-color:var(--accent);background:var(--surface2)}
+.upload-zone .upload-icon{color:var(--text3);margin-bottom:4px}
+.upload-zone .upload-title{font-family:var(--font-head);font-size:14px;color:var(--text);letter-spacing:.06em}
+.upload-zone .upload-hint{font-size:11px;color:var(--text3);letter-spacing:.06em}
+.upload-filename{
+  display:none;font-size:12px;color:var(--accent);letter-spacing:.06em;
+  background:var(--surface2);padding:4px 14px;border:1px solid var(--accent-dim);margin-top:4px;
+}
+.upload-top{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.upload-note{font-size:10px;color:var(--text3);line-height:1.7;max-width:460px}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ── Header ── -->
+<header>
+  <div class="logo">NeuroSeg<span> / BraTS2020</span></div>
+  <div class="badge">nnU-Net 2D</div>
+  <button class="theme-toggle" id="theme-toggle"></button>
+</header>
+
+<!-- ── Tab bar ── -->
+<nav>
+  <button class="tab active" data-tab="metrics">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+    Training Progress
+  </button>
+  <button class="tab" data-tab="viewer">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+    Case Viewer
+  </button>
+  <button class="tab" data-tab="infer">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+    Run Inference
+  </button>
+  <button class="tab" data-tab="upload">
+    <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+    Upload &amp; Infer
+  </button>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════
+     TAB 1 — TRAINING PROGRESS
+═══════════════════════════════════════════════════════════ -->
+<div class="panels">
+<div id="tab-metrics" class="panel active">
+
+  <div class="epoch-info" id="epoch-summary">
+    <div class="epoch-stat"><span class="label">Epochs trained</span><span class="value" id="stat-epochs">—</span></div>
+    <div class="epoch-stat"><span class="label">Best EMA Dice</span><span class="value" id="stat-best-dice">—</span></div>
+    <div class="epoch-stat"><span class="label">Latest NCR</span><span class="value" id="stat-ncr">—</span></div>
+    <div class="epoch-stat"><span class="label">Latest ED</span><span class="value" id="stat-ed">—</span></div>
+    <div class="epoch-stat"><span class="label">Latest ET</span><span class="value" id="stat-et">—</span></div>
+    <div class="epoch-stat"><span class="label">Train Loss</span><span class="value" id="stat-tloss">—</span></div>
+    <div class="epoch-stat"><span class="label">Val Loss</span><span class="value" id="stat-vloss">—</span></div>
+    <div class="epoch-stat" style="margin-left:auto">
+      <span class="label">Fold</span>
+      <select id="metrics-fold-select" style="background:none;border:none;color:var(--accent);font-family:var(--font-head);font-size:16px;font-weight:600;outline:none;cursor:pointer;padding:0">
+        <option value="0">0</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="chart-row">
+    <div class="chart-card">
+      <div class="chart-title">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Pseudo-Dice per Class
+      </div>
+      <div class="legend-row">
+        <div class="legend-item"><div class="dot" style="background:var(--ncr)"></div>NCR (label 1)</div>
+        <div class="legend-item"><div class="dot" style="background:var(--ed)"></div>ED (label 2)</div>
+        <div class="legend-item"><div class="dot" style="background:var(--et)"></div>ET (label 3)</div>
+        <div class="legend-item" style="margin-left:auto;font-size:10px;color:var(--text3)">Milestones: 50 · 100 · 150 · 200 · 250</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-dice"></canvas></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ed)" stroke-width="2"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
+        Training &amp; Validation Loss
+      </div>
+      <div class="legend-row">
+        <div class="legend-item"><div class="dot" style="background:#4488ff"></div>Train loss</div>
+        <div class="legend-item"><div class="dot" style="background:#ff8844"></div>Val loss</div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart-loss"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     TAB 2 — CASE VIEWER
+═══════════════════════════════════════════════════════════ -->
+<div id="tab-viewer" class="panel">
+  <div class="sidebar">
+    <div class="sidebar-head" style="display:flex;align-items:center;gap:8px;justify-content:space-between">
+      <span>Val Cases</span>
+      <select id="fold-select" style="background:var(--surface2);border:1px solid var(--border2);color:var(--text);font-family:var(--font-mono);font-size:10px;padding:2px 6px;outline:none;cursor:pointer">
+        <option value="0">Fold 0</option>
+      </select>
+    </div>
+    <div class="sidebar-body" id="case-list">
+      <div style="color:var(--text3);font-size:11px;padding:8px">Loading…</div>
+    </div>
+  </div>
+
+  <div class="viewer-main">
+    <div class="viewer-controls">
+      <div class="ctrl-group">
+        <label>Slice</label>
+        <input type="range" id="slice-slider" min="0" max="154" value="77" step="1">
+        <span class="slice-num" id="slice-num">77 / 154</span>
+      </div>
+      <div style="margin-left:auto;font-size:10px;color:var(--text3)" id="viewer-case-label">Select a case →</div>
+    </div>
+
+    <div class="canvases">
+      <div class="canvas-panel">
+        <div class="canvas-label">
+          Ground Truth
+          <div class="pill gt">GT</div>
+          <div class="opacity-wrap">
+            <span>Overlay</span>
+            <input type="range" id="opacity-gt" min="0" max="100" value="70" step="5">
+            <span id="opacity-gt-val">70%</span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas class="mri" id="canvas-gt"></canvas>
+          <div class="empty-state" id="empty-gt">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+            <p>Select a case</p>
+          </div>
+        </div>
+        <div class="seg-legend">
+          <div class="seg-item"><div class="seg-swatch" style="background:rgba(65,105,225,.8)"></div>NCR</div>
+          <div class="seg-item"><div class="seg-swatch" style="background:rgba(240,165,0,.8)"></div>ED</div>
+          <div class="seg-item"><div class="seg-swatch" style="background:rgba(220,53,69,.8)"></div>ET</div>
+        </div>
+      </div>
+
+      <div class="canvas-panel">
+        <div class="canvas-label">
+          AI Prediction
+          <div class="pill pred">PRED</div>
+          <div class="opacity-wrap">
+            <span>Overlay</span>
+            <input type="range" id="opacity-pred" min="0" max="100" value="70" step="5">
+            <span id="opacity-pred-val">70%</span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas class="mri" id="canvas-pred"></canvas>
+          <div class="empty-state" id="empty-pred">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+            <p id="empty-pred-msg">No prediction available</p>
+          </div>
+        </div>
+        <div class="seg-legend">
+          <div class="seg-item"><div class="seg-swatch" style="background:rgba(65,105,225,.8)"></div>NCR</div>
+          <div class="seg-item"><div class="seg-swatch" style="background:rgba(240,165,0,.8)"></div>ED</div>
+          <div class="seg-item"><div class="seg-swatch" style="background:rgba(220,53,69,.8)"></div>ET</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     TAB 3 — RUN INFERENCE
+═══════════════════════════════════════════════════════════ -->
+<div id="tab-infer" class="panel">
+  <div class="infer-top">
+    <div class="field">
+      <label>Test case (imagesTs)</label>
+      <select id="infer-select"><option value="">— loading… —</option></select>
+    </div>
+    <button class="btn" id="infer-btn" disabled>Run Inference</button>
+  </div>
+
+  <div class="status-bar" id="infer-status" style="display:none">
+    <div class="pulse" id="infer-pulse"></div>
+    <span id="infer-msg"></span>
+  </div>
+
+  <div class="infer-viewer" id="infer-viewer" style="display:none">
+    <div class="infer-controls">
+      <div class="ctrl-group">
+        <label>Slice</label>
+        <input type="range" id="infer-slice-slider" min="0" max="154" value="77" step="1">
+        <span class="slice-num" id="infer-slice-num">77 / 154</span>
+      </div>
+    </div>
+
+    <div class="infer-canvases">
+      <div class="infer-canvas-card">
+        <div class="infer-canvas-label">
+          FLAIR (raw scan)
+        </div>
+        <div class="infer-canvas-wrap">
+          <canvas class="mri" id="infer-canvas-mri"></canvas>
+        </div>
+      </div>
+      <div class="infer-canvas-card">
+        <div class="infer-canvas-label">
+          AI Prediction
+          <div class="opacity-wrap">
+            <span>Overlay</span>
+            <input type="range" id="infer-opacity" min="0" max="100" value="70" step="5">
+            <span id="infer-opacity-val">70%</span>
+          </div>
+        </div>
+        <div class="infer-canvas-wrap">
+          <canvas class="mri" id="infer-canvas-pred"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="seg-legend">
+      <div class="seg-item"><div class="seg-swatch" style="background:rgba(65,105,225,.8)"></div>NCR</div>
+      <div class="seg-item"><div class="seg-swatch" style="background:rgba(240,165,0,.8)"></div>ED</div>
+      <div class="seg-item"><div class="seg-swatch" style="background:rgba(220,53,69,.8)"></div>ET</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     TAB 4 — UPLOAD & INFER
+═══════════════════════════════════════════════════════════ -->
+<div id="tab-upload" class="panel">
+
+  <div class="upload-zone" id="upload-zone">
+    <input type="file" id="upload-input" accept=".nii,.nii.gz" style="display:none">
+    <svg class="upload-icon" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <polyline points="16 16 12 12 8 16"/>
+      <line x1="12" y1="12" x2="12" y2="21"/>
+      <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>
+    </svg>
+    <div class="upload-title">Drop your MRI scan here</div>
+    <div class="upload-hint">Accepts .nii.gz — NIfTI format (FLAIR or any brain MRI)</div>
+    <div class="upload-filename" id="upload-filename"></div>
+  </div>
+
+  <div class="upload-top">
+    <button class="btn" id="upload-run-btn" disabled>Upload &amp; Run Inference</button>
+    <div class="upload-note">
+      The uploaded volume will be fed to the nnU-Net 2D model as all 4 input channels.
+      For best segmentation quality, use a FLAIR or contrast-enhanced T1 in BraTS-like orientation.
+    </div>
+  </div>
+
+  <div class="status-bar" id="upload-status" style="display:none">
+    <div class="pulse" id="upload-pulse"></div>
+    <span id="upload-msg"></span>
+  </div>
+
+  <div class="infer-viewer" id="upload-viewer" style="display:none">
+    <div class="infer-controls">
+      <div class="ctrl-group">
+        <label>Slice</label>
+        <input type="range" id="upload-slice-slider" min="0" max="154" value="77" step="1">
+        <span class="slice-num" id="upload-slice-num">77 / 154</span>
+      </div>
+    </div>
+
+    <div class="infer-canvases">
+      <div class="infer-canvas-card">
+        <div class="infer-canvas-label">Uploaded Scan</div>
+        <div class="infer-canvas-wrap">
+          <canvas class="mri" id="upload-canvas-mri"></canvas>
+        </div>
+      </div>
+      <div class="infer-canvas-card">
+        <div class="infer-canvas-label">
+          AI Prediction
+          <div class="opacity-wrap">
+            <span>Overlay</span>
+            <input type="range" id="upload-opacity" min="0" max="100" value="70" step="5">
+            <span id="upload-opacity-val">70%</span>
+          </div>
+        </div>
+        <div class="infer-canvas-wrap">
+          <canvas class="mri" id="upload-canvas-pred"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="seg-legend">
+      <div class="seg-item"><div class="seg-swatch" style="background:rgba(65,105,225,.8)"></div>NCR</div>
+      <div class="seg-item"><div class="seg-swatch" style="background:rgba(240,165,0,.8)"></div>ED</div>
+      <div class="seg-item"><div class="seg-swatch" style="background:rgba(220,53,69,.8)"></div>ET</div>
+    </div>
+  </div>
+</div>
+
+</div><!-- .panels -->
+</div><!-- .app -->
+
+<script>
+// ── Tab switching ─────────────────────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + id).classList.add('active');
+  });
+});
+
+// ── Canvas helper ─────────────────────────────────────────────────────────────
+async function drawCanvas(canvas, mriUrl, maskUrl, opacity) {
+  const ctx = canvas.getContext('2d');
+  const mri = await loadImg(mriUrl);
+  canvas.width  = mri.naturalWidth;
+  canvas.height = mri.naturalHeight;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(mri, 0, 0);
+  if (maskUrl && opacity > 0) {
+    try {
+      const mask = await loadImg(maskUrl);
+      ctx.globalAlpha = opacity / 100;
+      ctx.drawImage(mask, 0, 0);
+      ctx.globalAlpha = 1;
+    } catch(_) {}
+  }
+}
+
+function loadImg(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src + '?t=' + Date.now();
+  });
+}
+
+function hide(el)  { el.style.display = 'none'; }
+function show(el, d='flex') { el.style.display = d; }
+
+// ══════════════════════════════════════════════════════════════
+// TAB 1 — METRICS CHARTS
+// ══════════════════════════════════════════════════════════════
+const MILESTONES = [50, 100, 150, 200, 250];
+
+let msColor = 'rgba(255,255,255,.12)';
+function milestonePlugins() {
+  return [{
+    id: 'milestones',
+    afterDraw(chart) {
+      const {ctx, scales: {x, y}} = chart;
+      ctx.save();
+      ctx.strokeStyle = msColor;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      MILESTONES.forEach(ep => {
+        const xPx = x.getPixelForValue(ep);
+        if (xPx >= x.left && xPx <= x.right) {
+          ctx.beginPath();
+          ctx.moveTo(xPx, y.top);
+          ctx.lineTo(xPx, y.bottom);
+          ctx.stroke();
+        }
+      });
+      ctx.restore();
+    }
+  }];
+}
+
+const chartDefaults = {
+  responsive: true, maintainAspectRatio: false,
+  interaction: {mode:'index', intersect:false},
+  animation: {duration: 400},
+  plugins: {legend:{display:false}, tooltip:{
+    backgroundColor:'#0c1220', borderColor:'#1a2a3a', borderWidth:1,
+    titleColor:'#cce0f0', bodyColor:'#5a7a90',
+    titleFont:{family:'JetBrains Mono', size:11},
+    bodyFont:{family:'JetBrains Mono', size:10},
+  }},
+  scales: {
+    x: {
+      ticks:{color:'#3a5060', font:{family:'JetBrains Mono', size:10}, maxTicksLimit:10},
+      grid:{color:'#1a2a3a'}, border:{color:'#1a2a3a'},
+    },
+    y: {
+      ticks:{color:'#3a5060', font:{family:'JetBrains Mono', size:10}},
+      grid:{color:'#1a2a3a'}, border:{color:'#1a2a3a'},
+    }
+  }
+};
+
+const ctxDice = document.getElementById('chart-dice').getContext('2d');
+const ctxLoss = document.getElementById('chart-loss').getContext('2d');
+
+const diceChart = new Chart(ctxDice, {
+  type: 'line',
+  data: {labels:[], datasets:[
+    {label:'NCR',data:[],borderColor:'#4169e1',backgroundColor:'rgba(65,105,225,.08)',tension:.3,pointRadius:0,borderWidth:2},
+    {label:'ED', data:[],borderColor:'#f0a500',backgroundColor:'rgba(240,165,0,.08)',tension:.3,pointRadius:0,borderWidth:2},
+    {label:'ET', data:[],borderColor:'#dc3545',backgroundColor:'rgba(220,53,69,.08)',tension:.3,pointRadius:0,borderWidth:2},
+  ]},
+  options: {...chartDefaults, scales:{...chartDefaults.scales, y:{...chartDefaults.scales.y, min:0, max:1}}},
+  plugins: milestonePlugins(),
+});
+
+const lossChart = new Chart(ctxLoss, {
+  type: 'line',
+  data: {labels:[], datasets:[
+    {label:'Train',data:[],borderColor:'#4488ff',backgroundColor:'rgba(68,136,255,.06)',tension:.3,pointRadius:0,borderWidth:2},
+    {label:'Val',  data:[],borderColor:'#ff8844',backgroundColor:'rgba(255,136,68,.06)',tension:.3,pointRadius:0,borderWidth:2},
+  ]},
+  options: chartDefaults,
+  plugins: milestonePlugins(),
+});
+
+// ── Theme toggle ─────────────────────────────────────────────────────────────
+const SUN_SVG  = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
+const MOON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>`;
+const CHART_DARK  = {tick:'#3a5060',grid:'#1a2a3a',ttBg:'#0c1220',ttBorder:'#1a2a3a',ttTitle:'#cce0f0',ttBody:'#5a7a90',ms:'rgba(255,255,255,.12)'};
+const CHART_LIGHT = {tick:'#8a9aaa',grid:'#dde3ea',ttBg:'#ffffff',ttBorder:'#dde3ea',ttTitle:'#1a2a3a',ttBody:'#4a6070',ms:'rgba(0,0,0,.12)'};
+
+function setTheme(light) {
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  const btn = document.getElementById('theme-toggle');
+  btn.innerHTML = light ? MOON_SVG + ' Dark' : SUN_SVG + ' Light';
+  const t = light ? CHART_LIGHT : CHART_DARK;
+  msColor = t.ms;
+  [diceChart, lossChart].forEach(chart => {
+    chart.options.scales.x.ticks.color  = t.tick;
+    chart.options.scales.x.grid.color   = t.grid;
+    chart.options.scales.x.border.color = t.grid;
+    chart.options.scales.y.ticks.color  = t.tick;
+    chart.options.scales.y.grid.color   = t.grid;
+    chart.options.scales.y.border.color = t.grid;
+    chart.options.plugins.tooltip.backgroundColor = t.ttBg;
+    chart.options.plugins.tooltip.borderColor     = t.ttBorder;
+    chart.options.plugins.tooltip.titleColor      = t.ttTitle;
+    chart.options.plugins.tooltip.bodyColor       = t.ttBody;
+    chart.update('none');
+  });
+  localStorage.setItem('theme', light ? 'light' : 'dark');
+}
+
+const _savedTheme = localStorage.getItem('theme');
+setTheme(_savedTheme ? _savedTheme === 'light' : window.matchMedia('(prefers-color-scheme: light)').matches);
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  setTheme(document.documentElement.dataset.theme !== 'light');
+});
+
+async function loadMetrics() {
+  const fold = document.getElementById('metrics-fold-select')?.value ?? '0';
+  const data = await fetch(`/api/metrics?fold=${fold}`).then(r => r.json());
+  if (!data.length) return;
+
+  const labels   = data.map(d => d.epoch);
+  const ncr      = data.map(d => d.dice_ncr ?? null);
+  const ed       = data.map(d => d.dice_ed  ?? null);
+  const et       = data.map(d => d.dice_et  ?? null);
+  const tLoss    = data.map(d => d.train_loss ?? null);
+  const vLoss    = data.map(d => d.val_loss   ?? null);
+
+  diceChart.data.labels = labels;
+  diceChart.data.datasets[0].data = ncr;
+  diceChart.data.datasets[1].data = ed;
+  diceChart.data.datasets[2].data = et;
+  diceChart.update();
+
+  lossChart.data.labels = labels;
+  lossChart.data.datasets[0].data = tLoss;
+  lossChart.data.datasets[1].data = vLoss;
+  lossChart.update();
+
+  // Summary stats from latest epoch with Dice
+  const last = [...data].reverse().find(d => d.dice_ncr != null) || data[data.length-1];
+  document.getElementById('stat-epochs').textContent = data[data.length-1].epoch;
+  document.getElementById('stat-ncr').textContent    = last.dice_ncr?.toFixed(3) ?? '—';
+  document.getElementById('stat-ed').textContent     = last.dice_ed?.toFixed(3)  ?? '—';
+  document.getElementById('stat-et').textContent     = last.dice_et?.toFixed(3)  ?? '—';
+  document.getElementById('stat-tloss').textContent  = last.train_loss?.toFixed(4) ?? '—';
+  document.getElementById('stat-vloss').textContent  = last.val_loss?.toFixed(4)  ?? '—';
+
+  const diceVals = data.filter(d=>d.dice_ncr!=null).map(d=>(d.dice_ncr+d.dice_ed+d.dice_et)/3);
+  document.getElementById('stat-best-dice').textContent = Math.max(...diceVals).toFixed(3);
+}
+
+loadMetrics();
+setInterval(loadMetrics, 15000);
+
+// ══════════════════════════════════════════════════════════════
+// TAB 2 — CASE VIEWER
+// ══════════════════════════════════════════════════════════════
+let viewerCase = null;
+let viewerSlice = 77;
+let viewerMaxSlice = 154;
+let opacityGT   = 70;
+let opacityPred = 70;
+let hasPred = false;
+let activeFold  = 0;
+
+const sliceSlider  = document.getElementById('slice-slider');
+const sliceNum     = document.getElementById('slice-num');
+const canvasGT     = document.getElementById('canvas-gt');
+const canvasPred   = document.getElementById('canvas-pred');
+const emptyGT      = document.getElementById('empty-gt');
+const emptyPred    = document.getElementById('empty-pred');
+const emptyPredMsg = document.getElementById('empty-pred-msg');
+const opGT         = document.getElementById('opacity-gt');
+const opPred       = document.getElementById('opacity-pred');
+const foldSelect   = document.getElementById('fold-select');
+
+async function initFolds() {
+  const folds = await fetch('/api/folds').then(r => r.json());
+
+  // Case viewer fold selector
+  foldSelect.innerHTML = '';
+  folds.forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = f.fold;
+    opt.textContent = `Fold ${f.fold}${f.has_predictions ? ' ✓' : ''}`;
+    foldSelect.appendChild(opt);
+  });
+
+  // Metrics fold selector
+  const metricsSel = document.getElementById('metrics-fold-select');
+  metricsSel.innerHTML = '';
+  folds.forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = f.fold;
+    opt.textContent = f.fold;
+    metricsSel.appendChild(opt);
+  });
+  metricsSel.addEventListener('change', loadMetrics);
+}
+
+foldSelect.addEventListener('change', () => {
+  activeFold = +foldSelect.value;
+  viewerCase = null;
+  hide(emptyGT); hide(canvasGT);
+  hide(emptyPred); hide(canvasPred);
+  show(emptyGT); show(emptyPred);
+  document.getElementById('viewer-case-label').textContent = 'Select a case →';
+  loadCases();
+});
+
+async function loadCases() {
+  const list = document.getElementById('case-list');
+  list.innerHTML = '<div style="color:var(--text3);font-size:11px;padding:8px">Loading…</div>';
+  const cases = await fetch(`/api/cases/val/${activeFold}`).then(r => r.json());
+  list.innerHTML = '';
+  if (!cases.length) {
+    list.innerHTML = '<div style="color:var(--text3);font-size:11px;padding:8px">No cases found for this fold.</div>';
+    return;
+  }
+  cases.forEach(c => {
+    const item = document.createElement('div');
+    item.className = 'case-item' + (c.has_prediction ? ' has-pred' : '');
+    item.dataset.id = c.id;
+    item.dataset.slices = c.n_slices;
+    item.innerHTML = `<span>${c.id.replace('BraTS20_','#')}</span><div class="pred-dot" title="${c.has_prediction?'Prediction available':'No prediction'}"></div>`;
+    item.addEventListener('click', () => selectCase(c.id, c.n_slices));
+    list.appendChild(item);
+  });
+}
+
+async function selectCase(id, nSlices) {
+  viewerCase = id;
+  viewerMaxSlice = nSlices - 1;
+  sliceSlider.max = viewerMaxSlice;
+  viewerSlice = Math.min(viewerSlice, viewerMaxSlice);
+  sliceSlider.value = viewerSlice;
+  sliceNum.textContent = `${viewerSlice} / ${viewerMaxSlice}`;
+  document.getElementById('viewer-case-label').textContent = `${id} — Fold ${activeFold}`;
+
+  document.querySelectorAll('.case-item').forEach(el => {
+    el.classList.toggle('selected', el.dataset.id === id);
+  });
+
+  hide(emptyGT);
+  show(canvasGT, 'block');
+
+  const probe = await fetch(`/api/mask/${id}/${viewerSlice}/pred?fold=${activeFold}`);
+  hasPred = probe.ok;
+  if (hasPred) {
+    hide(emptyPred);
+    show(canvasPred, 'block');
+  } else {
+    show(emptyPred);
+    emptyPredMsg.textContent = `No prediction for fold ${activeFold} — run nnUNetv2_train --val first`;
+    hide(canvasPred);
+  }
+
+  renderViewer();
+}
+
+let renderTimer = null;
+function renderViewer() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => {
+    if (!viewerCase) return;
+    const mriUrl  = `/api/slice/${viewerCase}/${viewerSlice}`;
+    const maskGT  = `/api/mask/${viewerCase}/${viewerSlice}/gt`;
+    const maskPred= `/api/mask/${viewerCase}/${viewerSlice}/pred?fold=${activeFold}`;
+    drawCanvas(canvasGT, mriUrl, maskGT, opacityGT);
+    if (hasPred) drawCanvas(canvasPred, mriUrl, maskPred, opacityPred);
+  }, 40);
+}
+
+sliceSlider.addEventListener('input', () => {
+  viewerSlice = +sliceSlider.value;
+  sliceNum.textContent = `${viewerSlice} / ${viewerMaxSlice}`;
+  renderViewer();
+});
+
+opGT.addEventListener('input', () => {
+  opacityGT = +opGT.value;
+  document.getElementById('opacity-gt-val').textContent = opacityGT + '%';
+  renderViewer();
+});
+opPred.addEventListener('input', () => {
+  opacityPred = +opPred.value;
+  document.getElementById('opacity-pred-val').textContent = opacityPred + '%';
+  renderViewer();
+});
+
+// Keyboard slice navigation
+document.addEventListener('keydown', e => {
+  if (!viewerCase) return;
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+    viewerSlice = Math.min(viewerSlice + 1, viewerMaxSlice);
+    sliceSlider.value = viewerSlice;
+    sliceNum.textContent = `${viewerSlice} / ${viewerMaxSlice}`;
+    renderViewer();
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+    viewerSlice = Math.max(viewerSlice - 1, 0);
+    sliceSlider.value = viewerSlice;
+    sliceNum.textContent = `${viewerSlice} / ${viewerMaxSlice}`;
+    renderViewer();
+  }
+});
+
+initFolds().then(() => loadCases());
+
+// ══════════════════════════════════════════════════════════════
+// TAB 3 — RUN INFERENCE
+// ══════════════════════════════════════════════════════════════
+let inferCase = null;
+let inferSlice = 77;
+let inferMaxSlice = 154;
+let inferOpacity = 70;
+let pollInterval = null;
+
+const inferSelect      = document.getElementById('infer-select');
+const inferBtn         = document.getElementById('infer-btn');
+const inferStatus      = document.getElementById('infer-status');
+const inferPulse       = document.getElementById('infer-pulse');
+const inferMsg         = document.getElementById('infer-msg');
+const inferViewer      = document.getElementById('infer-viewer');
+const inferSliceSlider = document.getElementById('infer-slice-slider');
+const inferSliceNum    = document.getElementById('infer-slice-num');
+const inferCanvasMRI   = document.getElementById('infer-canvas-mri');
+const inferCanvasPred  = document.getElementById('infer-canvas-pred');
+const inferOpSlider    = document.getElementById('infer-opacity');
+const inferOpVal       = document.getElementById('infer-opacity-val');
+
+async function loadTestCases() {
+  const cases = await fetch('/api/cases/test').then(r => r.json());
+  inferSelect.innerHTML = '<option value="">— select a case —</option>';
+  cases.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.id + (c.has_prediction ? ' ✓' : '');
+    opt.dataset.pred = c.has_prediction ? '1' : '0';
+    inferSelect.appendChild(opt);
+  });
+  inferBtn.disabled = false;
+}
+
+inferSelect.addEventListener('change', async () => {
+  inferCase = inferSelect.value || null;
+  if (!inferCase) return;
+
+  const info = await fetch(`/api/case_info/${inferCase}`).then(r => r.json());
+  inferMaxSlice = (info.n_slices || 155) - 1;
+  inferSliceSlider.max = inferMaxSlice;
+  inferSlice = Math.floor(inferMaxSlice / 2);
+  inferSliceSlider.value = inferSlice;
+  inferSliceNum.textContent = `${inferSlice} / ${inferMaxSlice}`;
+
+  const selected = inferSelect.options[inferSelect.selectedIndex];
+  if (selected.dataset.pred === '1') {
+    setInferStatus('done', 'Prediction already available.');
+    showInferViewer();
+  } else {
+    hide(inferStatus);
+    hide(inferViewer);
+  }
+});
+
+inferBtn.addEventListener('click', async () => {
+  if (!inferCase) { alert('Select a case first.'); return; }
+  inferBtn.disabled = true;
+  setInferStatus('running', 'Starting inference…');
+  show(inferStatus, 'flex');
+
+  const {job_id} = await fetch('/api/infer', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({case_id: inferCase})
+  }).then(r => r.json());
+
+  clearInterval(pollInterval);
+  pollInterval = setInterval(async () => {
+    const s = await fetch(`/api/infer/status/${job_id}`).then(r => r.json());
+    setInferStatus(s.status, s.message);
+    if (s.status === 'done') {
+      clearInterval(pollInterval);
+      inferBtn.disabled = false;
+      showInferViewer();
+    }
+    if (s.status === 'error') {
+      clearInterval(pollInterval);
+      inferBtn.disabled = false;
+    }
+  }, 3000);
+});
+
+function setInferStatus(status, msg) {
+  inferPulse.className = 'pulse ' + status;
+  inferMsg.textContent = msg;
+}
+
+function showInferViewer() {
+  show(inferViewer, 'flex');
+  renderInfer();
+}
+
+let inferTimer = null;
+function renderInfer() {
+  clearTimeout(inferTimer);
+  inferTimer = setTimeout(() => {
+    if (!inferCase) return;
+    const mriUrl  = `/api/slice_test/${inferCase}/${inferSlice}`;
+    const predUrl = `/api/mask_test/${inferCase}/${inferSlice}`;
+    drawCanvas(inferCanvasMRI,  mriUrl, null, 0);
+    drawCanvas(inferCanvasPred, mriUrl, predUrl, inferOpacity);
+  }, 40);
+}
+
+inferSliceSlider.addEventListener('input', () => {
+  inferSlice = +inferSliceSlider.value;
+  inferSliceNum.textContent = `${inferSlice} / ${inferMaxSlice}`;
+  renderInfer();
+});
+
+inferOpSlider.addEventListener('input', () => {
+  inferOpacity = +inferOpSlider.value;
+  inferOpVal.textContent = inferOpacity + '%';
+  renderInfer();
+});
+
+loadTestCases();
+
+// ══════════════════════════════════════════════════════════════
+// TAB 4 — UPLOAD & INFER
+// ══════════════════════════════════════════════════════════════
+let uploadCaseId    = null;
+let uploadSlice     = 77;
+let uploadMaxSlice  = 154;
+let uploadOpacity   = 70;
+let uploadPollTimer = null;
+let selectedFile    = null;
+
+const uploadInput      = document.getElementById('upload-input');
+const uploadZone       = document.getElementById('upload-zone');
+const uploadFilename   = document.getElementById('upload-filename');
+const uploadRunBtn     = document.getElementById('upload-run-btn');
+const uploadStatus     = document.getElementById('upload-status');
+const uploadPulse      = document.getElementById('upload-pulse');
+const uploadMsg        = document.getElementById('upload-msg');
+const uploadViewer     = document.getElementById('upload-viewer');
+const uploadSlider     = document.getElementById('upload-slice-slider');
+const uploadSliceNum   = document.getElementById('upload-slice-num');
+const uploadCanvasMRI  = document.getElementById('upload-canvas-mri');
+const uploadCanvasPred = document.getElementById('upload-canvas-pred');
+const uploadOpSlider   = document.getElementById('upload-opacity');
+const uploadOpVal      = document.getElementById('upload-opacity-val');
+
+uploadZone.addEventListener('click', () => uploadInput.click());
+uploadInput.addEventListener('change', () => {
+  if (uploadInput.files[0]) setUploadFile(uploadInput.files[0]);
+});
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', e => {
+  if (!uploadZone.contains(e.relatedTarget)) uploadZone.classList.remove('drag-over');
+});
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) setUploadFile(e.dataTransfer.files[0]);
+});
+
+function setUploadFile(file) {
+  selectedFile = file;
+  uploadFilename.textContent = file.name;
+  uploadFilename.style.display = 'inline-block';
+  uploadRunBtn.disabled = false;
+}
+
+uploadRunBtn.addEventListener('click', async () => {
+  if (!selectedFile) { alert('Select a .nii.gz file first.'); return; }
+  uploadRunBtn.disabled = true;
+  setUploadStatus('running', 'Uploading…');
+  show(uploadStatus, 'flex');
+  hide(uploadViewer);
+
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+
+  let resp;
+  try {
+    resp = await fetch('/api/upload_infer', {method:'POST', body:fd}).then(r => r.json());
+  } catch(e) {
+    setUploadStatus('error', 'Upload failed: ' + e.message);
+    uploadRunBtn.disabled = false;
+    return;
+  }
+
+  if (resp.error) {
+    setUploadStatus('error', resp.error);
+    uploadRunBtn.disabled = false;
+    return;
+  }
+
+  uploadCaseId = resp.case_id;
+
+  const info = await fetch(`/api/case_info_upload/${uploadCaseId}`).then(r => r.json());
+  uploadMaxSlice = (info.n_slices || 155) - 1;
+  uploadSlider.max = uploadMaxSlice;
+  uploadSlice = Math.floor(uploadMaxSlice / 2);
+  uploadSlider.value = uploadSlice;
+  uploadSliceNum.textContent = `${uploadSlice} / ${uploadMaxSlice}`;
+
+  if (resp.job_id === '__cached__') {
+    setUploadStatus('done', 'Prediction already cached.');
+    uploadRunBtn.disabled = false;
+    showUploadViewer();
+    return;
+  }
+
+  setUploadStatus('running', 'Running nnU-Net inference (2–5 min)…');
+
+  clearInterval(uploadPollTimer);
+  uploadPollTimer = setInterval(async () => {
+    const s = await fetch(`/api/infer/status/${resp.job_id}`).then(r => r.json());
+    setUploadStatus(s.status, s.message);
+    if (s.status === 'done') {
+      clearInterval(uploadPollTimer);
+      uploadRunBtn.disabled = false;
+      showUploadViewer();
+    }
+    if (s.status === 'error') {
+      clearInterval(uploadPollTimer);
+      uploadRunBtn.disabled = false;
+    }
+  }, 3000);
+});
+
+function setUploadStatus(status, msg) {
+  uploadPulse.className = 'pulse ' + status;
+  uploadMsg.textContent = msg;
+}
+
+function showUploadViewer() {
+  show(uploadViewer, 'flex');
+  renderUpload();
+}
+
+let uploadRenderTimer = null;
+function renderUpload() {
+  clearTimeout(uploadRenderTimer);
+  uploadRenderTimer = setTimeout(() => {
+    if (!uploadCaseId) return;
+    const mriUrl  = `/api/slice_upload/${uploadCaseId}/${uploadSlice}`;
+    const predUrl = `/api/mask_upload/${uploadCaseId}/${uploadSlice}`;
+    drawCanvas(uploadCanvasMRI,  mriUrl, null, 0);
+    drawCanvas(uploadCanvasPred, mriUrl, predUrl, uploadOpacity);
+  }, 40);
+}
+
+uploadSlider.addEventListener('input', () => {
+  uploadSlice = +uploadSlider.value;
+  uploadSliceNum.textContent = `${uploadSlice} / ${uploadMaxSlice}`;
+  renderUpload();
+});
+
+uploadOpSlider.addEventListener('input', () => {
+  uploadOpacity = +uploadOpSlider.value;
+  uploadOpVal.textContent = uploadOpacity + '%';
+  renderUpload();
+});
+</script>
+</body>
+</html>

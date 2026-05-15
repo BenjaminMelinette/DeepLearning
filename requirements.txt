@@ -1,0 +1,14 @@
+torch==2.11.0+cu130
+torchvision==0.26.0
+nnunetv2==2.1
+nibabel==5.4.2
+SimpleITK
+numpy==2.2.6
+scipy==1.15.3
+matplotlib==3.10.8
+flask>=3.0.0
+Pillow>=10.0.0
+monai==1.5.2
+einops==0.4.1
+timm==1.0.11
+transformers==4.40.2
